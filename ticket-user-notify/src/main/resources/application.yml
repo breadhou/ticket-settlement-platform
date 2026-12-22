@@ -1,0 +1,76 @@
+server:
+  port: ${SERVER_PORT:8081}
+  tomcat:
+    threads:
+      min-spare: 32
+      max: 256
+    accept-count: 1000
+    max-connections: 8192
+    keep-alive-timeout: 30000
+    max-keep-alive-requests: 1000
+
+spring:
+  application:
+    name: ticket-user-notify
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/db_ticket_user?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:root123456}
+    hikari:
+      maximum-pool-size: 32
+      minimum-idle: 8
+      connection-timeout: 3000
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      timeout: 2000ms
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+
+rocketmq:
+  name-server: ${ROCKETMQ_NAMESRV:127.0.0.1:9876}
+  consumer:
+    group: ${ROCKETMQ_CONSUMER_GROUP:cg-user-notify}
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    banner: false
+
+ticket:
+  user:
+    jwt:
+      secret: ${JWT_SECRET:ticket-settlement-platform-jwt-secret-key-2026-hs256}
+      expire-seconds: ${JWT_EXPIRE_SECONDS:7200}
+    id-card:
+      salt: ${ID_CARD_SALT:ticket-salt-2026}
+    grab-token:
+      ttl-seconds: ${GRAB_TOKEN_TTL_SECONDS:30}
+    snowflake:
+      datacenter-id: ${SNOWFLAKE_DATACENTER_ID:1}
+      worker-id: ${SNOWFLAKE_WORKER_ID:1}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+    prometheus:
+      enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{traceId:-}] [%X{userId:-}] %logger{36} - %msg%n"

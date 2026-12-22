@@ -1,0 +1,108 @@
+server:
+  port: ${SERVER_PORT:8083}
+  shutdown: graceful
+  tomcat:
+    threads:
+      min-spare: 32
+      max: 256
+    accept-count: 1000
+    max-connections: 8192
+    keep-alive-timeout: 30000
+    max-keep-alive-requests: 1000
+
+spring:
+  application:
+    name: ticket-order
+  lifecycle:
+    timeout-per-shutdown-phase: 15s
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/db_ticket_order?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:root123456}
+    hikari:
+      pool-name: ticket-order-hikari
+      minimum-idle: 8
+      maximum-pool-size: 32
+      connection-timeout: 3000
+      idle-timeout: 300000
+      max-lifetime: 1200000
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 1000ms
+      lettuce:
+        pool:
+          max-active: 64
+          max-idle: 32
+          min-idle: 8
+          max-wait: 500ms
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+    openfeign:
+      httpclient:
+        max-connections: 500
+        max-connections-per-route: 200
+        connection-timer-repeat: 3000
+        hc5:
+          enabled: true
+      client:
+        config:
+          default:
+            connectTimeout: 500
+            readTimeout: 1200
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    default-enum-type-handler: org.apache.ibatis.type.EnumOrdinalTypeHandler
+  global-config:
+    banner: false
+
+rocketmq:
+  name-server: ${ROCKETMQ_NAMESRV:127.0.0.1:9876}
+  producer:
+    group: ${ROCKETMQ_PRODUCER_GROUP:pg-order-create-tx}
+    send-message-timeout: 3000
+    retry-times-when-send-failed: 0
+    retry-times-when-send-async-failed: 0
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+ticket:
+  order:
+    datacenter-id: ${ORDER_DATACENTER_ID:1}
+    worker-id: ${ORDER_WORKER_ID:1}
+    order-expire-minutes: ${ORDER_EXPIRE_MINUTES:15}
+    delay-close-seconds: ${ORDER_DELAY_CLOSE_SECONDS:900}
+    bucket-probe-max: 3
+    reservation-ttl-seconds: 86400
+    sold-out-cache-ttl-millis: 1000
+    tier-cache-ttl-seconds: 3
+    bucket-mode-cache-ttl-millis: 1000
+    outbox-max-retry: 10
+    outbox-batch-size: 100
+    outbox-poll-interval-ms: 3000
+    timeout-scan-batch-size: 100
+    timeout-scan-interval-ms: 30000
+    grab-pool-core-size: 64
+    grab-pool-max-size: 128
+    grab-pool-queue-capacity: 64
+    outbox-pool-core-size: 4
+    outbox-pool-max-size: 16
+    outbox-pool-queue-capacity: 500

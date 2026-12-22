@@ -1,0 +1,96 @@
+server:
+  port: ${SERVER_PORT:8084}
+  tomcat:
+    threads:
+      min-spare: 32
+      max: 256
+    accept-count: 1000
+    max-connections: 8192
+    keep-alive-timeout: 30000
+    max-keep-alive-requests: 1000
+
+spring:
+  application:
+    name: ticket-payment-ledger
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/db_ticket_payment?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:root123456}
+    hikari:
+      pool-name: payment-ledger-hikari
+      minimum-idle: 8
+      maximum-pool-size: 32
+      connection-timeout: 5000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2000ms
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+    openfeign:
+      httpclient:
+        hc5:
+          enabled: true
+        max-connections: 300
+        max-connections-per-route: 150
+        connection-timer-repeat: 3000
+      client:
+        config:
+          default:
+            connect-timeout: 500
+            read-timeout: 1200
+            logger-level: basic
+  jackson:
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd HH:mm:ss
+
+rocketmq:
+  name-server: ${ROCKETMQ_NAMESRV:127.0.0.1:9876}
+  producer:
+    group: pg-payment-ledger
+    send-message-timeout: 3000
+    retry-times-when-send-failed: 2
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+ticket:
+  payment:
+    mock-channel-secret: ${MOCK_CHANNEL_SECRET:mock-pay-channel-hmac-secret-2026}
+    snowflake:
+      datacenter-id: ${SNOWFLAKE_DATACENTER_ID:1}
+      worker-id: ${SNOWFLAKE_WORKER_ID:4}
+    outbox:
+      poll-fixed-delay-ms: 1000
+      batch-size: 50
+      max-retry: 10
+    reconcile:
+      realtime-cron: "0 */15 * * * ?"
+      t1-cron: "0 0 2 * * ?"
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [traceId=%X{traceId:-}] %logger{36} - %msg%n"

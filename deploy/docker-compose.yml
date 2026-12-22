@@ -1,0 +1,228 @@
+name: ticket-settlement-platform
+
+# 16GB 内存开发机轻量化 Docker Compose 编排（主推: Windows 宿主机 MySQL + WSL2 原生 Docker 中间件）
+# 默认仅启动 4 个核心中间件 (redis 256m + nacos 640m + rmqnamesrv 384m + rmqbroker 896m, 硬上限 2176MB / ~2.12GB):
+#   docker compose -f deploy/docker-compose.yml up -d
+# 修改 mem_limit / JVM 参数后，重新执行 docker compose -f deploy/docker-compose.yml up -d 即可重建容器使新配额生效
+# 按需启动可观测套件 Prometheus + Grafana (+512MB):
+#   WINDOWS_HOST_IP=$(ip route show default | awk '{print $3}') docker compose -f deploy/docker-compose.yml --profile observability up -d
+# 如需在容器内启动 MySQL (+640MB，需确保宿主机未占用 3306):
+#   docker compose -f deploy/docker-compose.yml --profile with-mysql up -d
+# 兼容提示:
+#   - Nacos 3.x: 下方已预置 NACOS_AUTH_* 默认值（对 2.3.2 无害）；升级 3.x 后 v1 readiness 会返回 410，请改为 TCP 端口检测或 v3 接口
+#   - RocketMQ 5.3.4: 挂载路径请由 rocketmq-5.2.0 调整为 rocketmq-5.3.4/conf/broker.conf
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: ticket-mysql
+    restart: unless-stopped
+    profiles:
+      - with-mysql
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123456}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --innodb-buffer-pool-size=256M
+      - --max-connections=300
+      - --default-time-zone=+08:00
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    mem_limit: 640m
+    networks:
+      - ticket-net
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: ticket-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command:
+      - redis-server
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - volatile-lru
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+    environment:
+      TZ: Asia/Shanghai
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    mem_limit: 256m
+    networks:
+      - ticket-net
+
+  nacos:
+    image: nacos/nacos-server:v2.3.2
+    container_name: ticket-nacos
+    restart: unless-stopped
+    ports:
+      - "8848:8848"
+      - "9848:9848"
+    environment:
+      MODE: standalone
+      JVM_XMS: 256m
+      JVM_XMX: 384m
+      JVM_XMN: 160m
+      NACOS_AUTH_ENABLE: "false"
+      # 兼容 Nacos 3.x 启动必填项（对 Nacos 2.3.2 无副作用）
+      NACOS_AUTH_TOKEN: ${NACOS_AUTH_TOKEN:-U2VjcmV0S2V5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5}
+      NACOS_AUTH_IDENTITY_KEY: ${NACOS_AUTH_IDENTITY_KEY:-ticket-nacos-key}
+      NACOS_AUTH_IDENTITY_VALUE: ${NACOS_AUTH_IDENTITY_VALUE:-ticket-nacos-val}
+      TZ: Asia/Shanghai
+    volumes:
+      - nacos_data:/home/nacos/data
+      - nacos_logs:/home/nacos/logs
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8848/nacos/v1/console/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 640m
+    networks:
+      - ticket-net
+
+  rmqnamesrv:
+    image: apache/rocketmq:5.2.0
+    container_name: ticket-rmqnamesrv
+    restart: unless-stopped
+    command: sh mqnamesrv
+    ports:
+      - "9876:9876"
+    environment:
+      JAVA_OPT_EXT: "-server -Xms128m -Xmx256m"
+      TZ: Asia/Shanghai
+    volumes:
+      - rmq_namesrv_logs:/home/rocketmq/logs
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/9876'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    mem_limit: 384m
+    networks:
+      - ticket-net
+
+  rmqbroker:
+    image: apache/rocketmq:5.2.0
+    container_name: ticket-rmqbroker
+    restart: unless-stopped
+    depends_on:
+      rmqnamesrv:
+        condition: service_healthy
+    command: sh mqbroker -n rmqnamesrv:9876 -c /home/rocketmq/rocketmq-5.2.0/conf/broker.conf
+    ports:
+      - "10911:10911"
+      - "10909:10909"
+    environment:
+      NAMESRV_ADDR: rmqnamesrv:9876
+      JAVA_OPT_EXT: "-server -Xms256m -Xmx512m -Xmn192m"
+      TZ: Asia/Shanghai
+    volumes:
+      # 若改用 apache/rocketmq:5.3.4 镜像，请将此处路径调整为 /home/rocketmq/rocketmq-5.3.4/conf/broker.conf
+      - ./rocketmq/broker.conf:/home/rocketmq/rocketmq-5.2.0/conf/broker.conf:ro
+      - rmq_broker_store:/home/rocketmq/store
+      - rmq_broker_logs:/home/rocketmq/logs
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/10911'"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+    mem_limit: 896m
+    networks:
+      - ticket-net
+
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    container_name: ticket-prometheus
+    restart: unless-stopped
+    profiles:
+      - observability
+    ports:
+      - "9090:9090"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    extra_hosts:
+      - "host.docker.internal:${WINDOWS_HOST_IP:-host-gateway}"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/ready >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: 256m
+    networks:
+      - ticket-net
+
+  grafana:
+    image: grafana/grafana:10.4.1
+    container_name: ticket-grafana
+    restart: unless-stopped
+    profiles:
+      - observability
+    depends_on:
+      prometheus:
+        condition: service_started
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin123}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      TZ: Asia/Shanghai
+    volumes:
+      - grafana_data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    mem_limit: 256m
+    networks:
+      - ticket-net
+
+networks:
+  ticket-net:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  redis_data:
+  nacos_data:
+  nacos_logs:
+  rmq_namesrv_logs:
+  rmq_broker_store:
+  rmq_broker_logs:
+  prometheus_data:
+  grafana_data:

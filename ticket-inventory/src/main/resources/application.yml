@@ -1,0 +1,87 @@
+server:
+  port: ${SERVER_PORT:8082}
+  tomcat:
+    threads:
+      min-spare: 32
+      max: 256
+    accept-count: 1000
+    max-connections: 8192
+    keep-alive-timeout: 30000
+    max-keep-alive-requests: 1000
+
+spring:
+  application:
+    name: ticket-inventory
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/db_ticket_inventory?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:root123456}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 32
+      minimum-idle: 8
+      connection-timeout: 3000
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 64
+          max-idle: 16
+          min-idle: 4
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+
+rocketmq:
+  name-server: ${ROCKETMQ_NAMESRV:127.0.0.1:9876}
+  producer:
+    group: pg-inventory
+    send-message-timeout: 3000
+    retry-times-when-send-failed: 2
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    banner: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{traceId:-}] %logger{36} - %msg%n"
+
+ticket:
+  inventory:
+    cache-detail-ttl-seconds: 600
+    cache-detail-jitter-seconds: 120
+    cache-null-ttl-seconds: 60
+    caffeine-detail-ttl-seconds: 30
+    caffeine-detail-max-size: 1000
+    caffeine-snapshot-ttl-seconds: 1
+    caffeine-snapshot-max-size: 1000
+    tail-merge-fixed-delay-ms: 2000
+    tail-merge-min-threshold: 32
+    tail-merge-percent: 5
+    lock-wait-seconds: 3
+    lock-lease-seconds: 10
+    default-bucket-count: 16
+    outbox-poll-delay-ms: 1000
+    outbox-batch-size: 50
+    outbox-max-retry: 10

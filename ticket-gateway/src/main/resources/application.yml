@@ -1,0 +1,110 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: ticket-gateway
+  main:
+    web-application-type: reactive
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+    gateway:
+      httpclient:
+        connect-timeout: 1000
+        response-timeout: 3000ms
+        pool:
+          type: fixed
+          max-connections: 1000
+          acquire-timeout: 3000
+          max-idle-time: 30s
+          max-life-time: 60s
+      routes:
+        # ---- ticket-user-notify (:8081) ----
+        - id: user-auth-route
+          uri: lb://ticket-user-notify
+          order: -10
+          predicates:
+            - Path=/api/v1/auth/**
+
+        - id: user-holders-route
+          uri: lb://ticket-user-notify
+          order: -10
+          predicates:
+            - Path=/api/v1/holders,/api/v1/holders/**
+
+        # Must take priority over /api/v1/orders/**
+        - id: user-grab-token-route
+          uri: lb://ticket-user-notify
+          order: -10
+          predicates:
+            - Path=/api/v1/orders/grab-token
+
+        # ---- ticket-inventory (:8082) ----
+        - id: inventory-events-route
+          uri: lb://ticket-inventory
+          order: -5
+          predicates:
+            - Path=/api/v1/events/**
+
+        - id: inventory-admin-events-route
+          uri: lb://ticket-inventory
+          order: -5
+          predicates:
+            - Path=/api/v1/admin/events/**
+
+        # ---- ticket-order (:8083) ----
+        - id: order-route
+          uri: lb://ticket-order
+          order: 0
+          predicates:
+            - Path=/api/v1/orders/**
+
+        # ---- ticket-payment-ledger (:8084) ----
+        - id: payment-route
+          uri: lb://ticket-payment-ledger
+          order: 0
+          predicates:
+            - Path=/api/v1/payments/**
+
+        - id: mock-channel-route
+          uri: lb://ticket-payment-ledger
+          order: 0
+          predicates:
+            - Path=/api/v1/mock-channel/**
+
+        - id: reconcile-admin-route
+          uri: lb://ticket-payment-ledger
+          order: 0
+          predicates:
+            - Path=/api/v1/admin/reconcile/**
+
+gateway:
+  jwt:
+    secret: ${JWT_SECRET:ticket-settlement-platform-jwt-secret-key-2026-hs256}
+  rate-limit:
+    enabled: ${GATEWAY_RATE_LIMIT_ENABLED:true}
+    global-qps: ${GATEWAY_GLOBAL_QPS:1000}
+    global-burst: ${GATEWAY_GLOBAL_BURST:1000}
+    grab-qps: ${GATEWAY_GRAB_QPS:200}
+    grab-burst: ${GATEWAY_GRAB_BURST:200}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics,gateway
+  endpoint:
+    health:
+      show-details: always
+    prometheus:
+      enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{traceId:-}] %logger{36} - %msg%n"
